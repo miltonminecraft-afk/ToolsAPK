@@ -626,7 +626,7 @@ function refreshNewDikaderOptions(){updateNewPositionLayout();if(!canChangeDikad
 function refreshLclMeasurementOptions(){const id=lclServiceSelect.value,old=lclMeasurementSelect.value;lclMeasurementSelect.innerHTML="";state.measurements.filter(m=>m.serviceId===id).forEach(m=>{const o=document.createElement("option");o.value=m.id;o.textContent=m.positionText;lclMeasurementSelect.appendChild(o)});if([...lclMeasurementSelect.options].some(o=>o.value===old))lclMeasurementSelect.value=old}
 function normalizeKey(v){return String(v||"").trim().toLowerCase().replace(/δ/g,"delta").replace(/Δ/g,"delta").replace(/\s+/g,"").replace(/_/g,"-")}
 function compactKey(v){return normalizeKey(v).replace(/[^a-z0-9]/g,"")}
-function cleanValue(v){return String(v||"-").replace(/- -/g,"-").replace(/MΩ/gi,"MOhm").replace(/mΩ/gi,"mOhm").replace(/Ω/g,"Ohm").replace(/pct/gi,"%").trim()}
+function cleanValue(v){const value=String(v||"-").replace(/- -/g,"-").replace(/MΩ/gi,"MOhm").replace(/mΩ/gi,"mOhm").replace(/Ω/g,"Ohm").replace(/pct/gi,"%").trim();return /^(?:-|n\/a)\s*(?:[numµμ]?F|%|m|[kM]?Ohm|V|dB)?$/i.test(value)?"-":value}
 function numberFromValue(v){const m=String(v||"").replace(",",".").match(/-?\d+(\.\d+)?/);return m?Number(m[0]):null}
 function parseArgusText(raw){
 const r={length:"-",deltaAbs:"-",deltaRel:"-",isolation:["-","-","-"],capacity:["-","-","-"],dc:["-","-","-"],ac:["-","-","-"],raw};
@@ -675,7 +675,7 @@ scannerTitle.textContent=title;scannerModal.classList.add("open");
 await releaseScanner();
 if(version!==scannerVersion)return;
 const scanner=new Html5Qrcode("reader");activeScanner=scanner;
-try{await scanner.start({facingMode:"environment"},{fps:10,qrbox:{width:260,height:260}},text=>{if(version!==scannerVersion)return;stopScanner();scannerModal.classList.remove("open");onScan(text)});
+try{await scanner.start({facingMode:"environment"},{fps:10,qrbox:{width:260,height:260}},async text=>{if(version!==scannerVersion)return;const cleanup=stopScanner();scannerModal.classList.remove("open");try{await cleanup;await onScan(text)}catch(error){alert("Scan kon niet worden verwerkt: "+(error&&error.message?error.message:String(error)))}});
 if(version!==scannerVersion){try{await scanner.stop();scanner.clear()}catch(e){}}
 }catch(e){if(version===scannerVersion){activeScanner=null;scannerModal.classList.remove("open");alert("Camera kon niet worden geopend. Gebruik HTTPS, localhost of APK en geef cameratoegang.")}}
 }
@@ -1180,7 +1180,7 @@ function ogNumberFromValue(value){const raw=String(value||"").replace(",",".");c
 function ogTrimNumber(value,decimals){if(!Number.isFinite(value))return"-";const fixed=value.toFixed(decimals);return fixed.replace(/\.0+$/,"").replace(/(\.\d*?)0+$/,"$1")}
 function ogOneDecimal(value){if(!Number.isFinite(value))return"-";return value.toFixed(1)}
 function ogCompactIsolationValue(value){const raw=String(value||"").trim();if(!raw||raw==="-")return"-";const normalized=raw.replace(/Ω/g,"Ohm").replace(/,/g,".");const n=ogNumberFromValue(normalized);const lower=normalized.toLowerCase();if(lower.includes("kohm")||/\bk\b/.test(lower))return n!==null?ogTrimNumber(n,1)+"k":raw;if(lower.includes("mohm")||/\bm\b/.test(lower)){if((/[>≥]/.test(normalized)&&n!==null&&n>=1000)||(n!==null&&n>=1000))return"1000+M";return n!==null?ogTrimNumber(n,1)+"M ohm":raw}if(n!==null)return ogTrimNumber(n,1)+" ohm";return raw}
-function ogCompactCapacityValue(value){const raw=String(value||"").trim();if(!raw||raw==="-")return"-";const n=ogNumberFromValue(raw);return n!==null?ogTrimNumber(n,2)+"n":raw.replace(/\s*nF?\b/i,"n")}
+function ogCompactCapacityValue(value){const raw=cleanValue(value);if(!raw||raw==="-")return"-";const n=ogNumberFromValue(raw);if(n===null)return raw;const prefix=(raw.match(/^[<>]=?|^[≥≤]/)||[""])[0].replace("≥",">=").replace("≤","<=");const unit=/[uµμ]F/i.test(raw)?"u":/mF/.test(raw)?"m":/pF/i.test(raw)?"p":"n";return prefix+ogTrimNumber(n,2)+unit}
 function ogCompactVoltageValue(value){const raw=String(value||"").trim();if(!raw||raw==="-")return"-";let n=ogNumberFromValue(raw);if(n===null)return raw.replace(/\s*V\b/i,"");if(Math.abs(n)<0.01)n=0;return ogOneDecimal(n)}
 function ogCompactLengthValue(value){const raw=String(value||"").trim();if(!raw||raw==="-")return"-";const n=ogNumberFromValue(raw);if(n===null)return raw;return ogTrimNumber(n,2)+" m"}
 function normalizeOgOriginalStores(){if(!state.ogOriginalRoutes||Array.isArray(state.ogOriginalRoutes))state.ogOriginalRoutes={};if(!state.ogOriginalRouteInfo||Array.isArray(state.ogOriginalRouteInfo))state.ogOriginalRouteInfo={};if(!state.ogOriginalDikaders||Array.isArray(state.ogOriginalDikaders))state.ogOriginalDikaders={}}

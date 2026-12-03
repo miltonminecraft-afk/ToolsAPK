@@ -1,0 +1,15 @@
+ARGUS153
+Sn:00000
+;a-b;a-G;b-G
+DC;-0.24 V;-0.06 V;0.19 V
+AC;0.05 V;0.30 V;0.30 V
+Cap;- -;- -;- -
+ISO;1.5 kOhm;0.8 kOhm;0.6 kOhm
+R;- -;- -;- -
+LCL;- -
+Rsym
+Rab;- -;Ra;- -;Rb;- -;R-G;- -;deltaR(abs);- -;deltaR(rel);- -
+Csym
+Cm(ab);>8.0 µF;Ca-G;- nF;Cb-G;- nF;deltaCab(abs);- nF;deltaCab(rel);- pct
+L;n/a m
+
