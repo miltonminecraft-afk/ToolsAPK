@@ -65,6 +65,9 @@ public class HioScanActivity extends AppCompatActivity {
     private ExecutorService cameraExecutor;
     private TextRecognizer recognizer;
     private volatile boolean busy;
+    private volatile boolean scanClosed;
+    private ProcessCameraProvider cameraProvider;
+    private ImageAnalysis imageAnalysis;
     private long lastScan;
     private HioResult bestResult;
     private final HashMap<String, Integer> kvdHits = new HashMap<>();
@@ -190,7 +193,8 @@ public class HioScanActivity extends AppCompatActivity {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
         future.addListener(() -> {
             try {
-                ProcessCameraProvider cameraProvider = future.get();
+                if (scanClosed || isFinishing() || isDestroyed()) return;
+                cameraProvider = future.get();
 
                 Preview preview = new Preview.Builder().build();
                 preview.setSurfaceProvider(previewView.getSurfaceProvider());
@@ -200,6 +204,7 @@ public class HioScanActivity extends AppCompatActivity {
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build();
 
+                imageAnalysis = analysis;
                 analysis.setAnalyzer(cameraExecutor, this::analyzeImage);
 
                 cameraProvider.unbindAll();
@@ -217,13 +222,14 @@ public class HioScanActivity extends AppCompatActivity {
     private void analyzeImage(ImageProxy imageProxy) {
         long now = SystemClock.elapsedRealtime();
 
-        if (busy || now - lastScan < 650) {
+        if (scanClosed || isFinishing() || isDestroyed() || busy || now - lastScan < 650) {
             imageProxy.close();
             return;
         }
 
         lastScan = now;
 
+        try {
         Image mediaImage = imageProxy.getImage();
         if (mediaImage == null) {
             imageProxy.close();
@@ -236,14 +242,24 @@ public class HioScanActivity extends AppCompatActivity {
 
         recognizer.process(image)
                 .addOnSuccessListener(this::handleText)
-                .addOnFailureListener(e -> runOnUiThread(() -> statusText.setText("Tekstherkenning mislukt.")))
+                .addOnFailureListener(e -> {
+                    if (!scanClosed && !isFinishing() && !isDestroyed()) {
+                        runOnUiThread(() -> { if (!scanClosed) statusText.setText("Tekstherkenning mislukt."); });
+                    }
+                })
                 .addOnCompleteListener(task -> {
                     busy = false;
                     imageProxy.close();
                 });
+        } catch (RuntimeException error) {
+            busy = false;
+            imageProxy.close();
+            if (!scanClosed) runOnUiThread(() -> { if (!scanClosed) statusText.setText("Tekstherkenning kon niet worden gestart."); });
+        }
     }
 
     private void handleText(Text text) {
+        if (scanClosed || isFinishing() || isDestroyed()) return;
         StringBuilder raw = new StringBuilder();
 
         for (Text.TextBlock block : text.getTextBlocks()) {
@@ -260,9 +276,11 @@ public class HioScanActivity extends AppCompatActivity {
             bestResult = accumulator.result();
             bestResult.cleanupForDisplay();
 
+            final HioResult result = bestResult;
             runOnUiThread(() -> {
-                resultText.setText(bestResult.displayText());
-                if (bestResult.readyForAccept()) {
+                if (scanClosed || isFinishing() || isDestroyed()) return;
+                resultText.setText(result.displayText());
+                if (result.readyForAccept()) {
                     statusText.setText("Waarden gevonden. Controleer en druk op Overnemen.");
                     acceptButton.setEnabled(true);
                 } else if (accumulator.routeLocked) {
@@ -275,6 +293,7 @@ public class HioScanActivity extends AppCompatActivity {
             });
         } else {
             runOnUiThread(() -> {
+                if (scanClosed || isFinishing() || isDestroyed()) return;
                 if (bestResult == null) {
                     resultText.setText("Geen bevestigde HIO waarden.");
                     statusText.setText("Zoek naar Service ID, HVD, KVD, TFC, Stijl, Cassette, Stift en DA.");
@@ -366,11 +385,12 @@ public class HioScanActivity extends AppCompatActivity {
     }
 
     private void returnResult() {
-        if (bestResult == null || !bestResult.readyForAccept()) return;
+        if (scanClosed || bestResult == null || !bestResult.readyForAccept()) return;
+        final HioResult result = bestResult;
+        stopScanning();
+        result.cleanupForDisplay();
 
-        bestResult.cleanupForDisplay();
-
-        JSONObject payload = bestResult.toJson();
+        JSONObject payload = result.toJson();
         Intent data = new Intent();
         data.putExtra("hioResult", payload.toString());
         setResult(Activity.RESULT_OK, data);
@@ -389,8 +409,15 @@ public class HioScanActivity extends AppCompatActivity {
         }
     }
 
+    private void stopScanning() {
+        scanClosed = true;
+        if (imageAnalysis != null) imageAnalysis.clearAnalyzer();
+        if (cameraProvider != null) cameraProvider.unbindAll();
+    }
+
     @Override
     protected void onDestroy() {
+        stopScanning();
         super.onDestroy();
 
         if (recognizer != null) recognizer.close();

@@ -180,4 +180,45 @@ public class ToolsNavigationTest {
                 + " && state.serviceRoutes['KEEP12345'].kvds.join(',')==='X'"));
     }
 
+    @Test public void acceptingHioWithoutKvdIgnoresLateRecognitionAndReturnsToCopper() throws Exception {
+        openHio();
+        AtomicReference<HioScanActivity> scanner = new AtomicReference<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                if (activity instanceof HioScanActivity) scanner.set((HioScanActivity) activity);
+            }
+            assertNotNull(scanner.get());
+            HioScanActivity.HioResult result = new HioScanActivity.HioResult();
+            result.serviceId = "BBD00001";
+            HioScanActivity.RouteItem sip = new HioScanActivity.RouteItem("sip", "", 0);
+            sip.hStijl = "004"; sip.hRij = "007"; sip.hStift = "027";
+            HioScanActivity.RouteItem hvd = new HioScanActivity.RouteItem("hvd", "TFCABC", 1);
+            hvd.hStijl = "007"; hvd.hRij = "007"; hvd.hStift = "227";
+            hvd.vStijl = "003"; hvd.vRij = "003"; hvd.vStift = "202";
+            result.items.add(sip); result.items.add(hvd);
+            try {
+                java.lang.reflect.Field best = HioScanActivity.class.getDeclaredField("bestResult");
+                best.setAccessible(true); best.set(scanner.get(), result);
+                java.lang.reflect.Method accept = HioScanActivity.class.getDeclaredMethod("returnResult");
+                accept.setAccessible(true); accept.invoke(scanner.get());
+                // A second click must not send another result after scan memory has been cleared.
+                accept.invoke(scanner.get());
+            } catch (Exception error) { throw new AssertionError(error); }
+        });
+        awaitPage("/tools/kopermetingen/index.html");
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            try {
+                java.lang.reflect.Method late = HioScanActivity.class.getDeclaredMethod("handleText", com.google.mlkit.vision.text.Text.class);
+                late.setAccessible(true);
+                // Closed sessions must ignore callbacks before trying to read their OCR payload.
+                late.invoke(scanner.get(), new Object[]{null});
+            } catch (Exception error) { throw new AssertionError(error); }
+        });
+        assertEquals("true", javascript("document.getElementById('confirmModal').classList.contains('open')"));
+        javascript("document.getElementById('acceptConfirmButton').click()");
+        assertEquals("true", javascript("state.serviceRoutes['BBD00001'].hvd==='TFCABC' && state.serviceRoutes['BBD00001'].kvds.length===0"
+                + " && state.serviceRouteInfo['BBD00001'].hvd.hStift==='227' && state.serviceRouteInfo['BBD00001'].hvd.vStift==='202'"));
+        screenshot("hio-accept-no-kvd-late-callback");
+    }
+
 }
